@@ -6,7 +6,7 @@ export const ESPECIALIDADES_PADRAO = [
   'BRONCOSCOPIA',
   'BUCOMAXILOFACIAL',
   'CARDIOLOGIA PARECER',
-  'CARDIOLOGIA - RISCO CIRÚRGICO',
+  'CARDIOLOGIA RISCO',
   'CIRURGIA CARDIOVASCULAR',
   'CIRURGIA DE CABEÇA E PESCOÇO',
   'CIRURGIA GERAL',
@@ -47,23 +47,7 @@ export const ESPECIALIDADES_PADRAO = [
   'UROLOGIA',
 ];
 
-// Formato da planilha CAMED - ESCALA DE PARECER
 export const BLOCOS_PADRAO = [
-  'HGR - BLOCO A - BLA',
-  'HGR - BLOCO B - BLB',
-  'HGR - BLOCO C1 - BLC1',
-  'HGR - BLOCO C2 - BLC2',
-  'HGR - BLOCO D - BLD',
-  'HGR - BLOCO E - BLE',
-  'HGR - BLOCO F - BLF',
-  'HGR - UTI 1A',
-  'HGR - UTI 1B',
-  'HGR - UTI 2A',
-  'HGR - UTI 2B',
-  'HGR - UTI 3A',
-  'HGR - UTI 3B',
-  'HGR - UTI 3C',
-  'HGR - UTI CARDIO - UCO',
   'PSAR - OBSERVAÇÃO',
   'PSAR - VERDE',
   'PSAR - RCP',
@@ -72,10 +56,26 @@ export const BLOCOS_PADRAO = [
   'PSFE - UAVC',
   'PSFE - VERMELHA 1',
   'PSFE - VERMELHA 2',
+  'UTI 1A',
+  'UTI 1B',
+  'UTI 2A',
+  'UTI 2B',
+  'UTI 3',
+  'UTI 3A',
+  'UTI 3B',
+  'UTI 3C',
+  'UTI CARDIO - UCO',
+  'BLOCO A - BLA',
+  'BLOCO B - BLB',
+  'BLOCO C1 - BLC1',
+  'BLOCO C2 - BLC2',
+  'BLOCO D - BLD',
+  'BLOCO E - BLE',
+  'BLOCO F - BLF',
 ];
 
 // Aumente quando as listas padrão mudarem: substitui as listas antigas salvas no celular.
-export const VERSAO_LISTAS = 5;
+export const VERSAO_LISTAS = 4;
 
 export const HOSPITAIS_PADRAO = ['HGR'];
 
@@ -399,23 +399,19 @@ export function regraCardiologia(lido, escolhida, opcoes) {
   return parecer || escolhida;
 }
 
-// Blocos: casa "BLOCO E" com "HGR - BLOCO E - BLE", "UTI 3" com "HGR - UTI 3A", "SUTURA" com "PSFE - SUTURA".
-const semHGR = s => normalizar(s).replace(/^HGR /, '');
+// Blocos: casa "BLOCO E" com "BLOCO E - BLE", "UTI 3" com "UTI 3", "SUTURA" com "PSFE - SUTURA".
 export function melhorBloco(lido, opcoes) {
-  const n = semHGR(lido);
+  const n = normalizar(lido);
   if (!n) return null;
-  const exata = opcoes.find(o => semHGR(o) === n);
+  const exata = opcoes.find(o => normalizar(o) === n);
   if (exata) return exata;
   let m = n.match(/\bBLOCO ([A-F])\s?(\d)?\b/) || n.match(/\bBL([A-F])(\d)?\b/);
   if (m) {
     const alvo = 'BLOCO ' + m[1] + (m[2] || '');
-    return opcoes.find(o => semHGR(o).startsWith(alvo + ' ')) || opcoes.find(o => semHGR(o).startsWith(alvo)) || null;
+    return opcoes.find(o => normalizar(o).startsWith(alvo + ' ')) || opcoes.find(o => normalizar(o).startsWith(alvo)) || null;
   }
   m = n.match(/\bUTI ?(\d) ?([A-C])?\b/);
-  if (m) {
-    const alvo = 'UTI' + m[1] + (m[2] || '');
-    return opcoes.find(o => semHGR(o).replace(/ /g, '') === alvo) || opcoes.find(o => semHGR(o).replace(/ /g, '').startsWith(alvo)) || null;
-  }
+  if (m) return opcoes.find(o => normalizar(o).replace(/ /g, '') === ('UTI' + m[1] + (m[2] || ''))) || null;
   if (/\bUCO\b|UTI CARDIO|CORONARIANA/.test(n)) return opcoes.find(o => /UCO/.test(normalizar(o))) || null;
   return melhorOpcao(lido, opcoes, 0.6);
 }

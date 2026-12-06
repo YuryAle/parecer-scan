@@ -8,10 +8,10 @@ import { ESPECIALIDADES_PADRAO, BLOCOS_PADRAO, HOSPITAIS_PADRAO, VERSAO_LISTAS, 
 
 // ================= Configurações =================
 const PADRAO = {
-  modeloPlanilha: 'camed', // camed | acionamento
+  modeloPlanilha: 'acionamento', // acionamento | camed
   colaborador: '',
   ciente: 'CIENTE',
-  hospital: 'HGR',
+  hospital: '',
   tipo: 'PARECER',
   chave: '',
   modelo: '',
@@ -30,7 +30,6 @@ if ((cfg.versaoListas || 1) < VERSAO_LISTAS) {
   // listas padrão novas (vindas da planilha) substituem as antigas
   cfg.especialidades = ESPECIALIDADES_PADRAO;
   cfg.blocos = BLOCOS_PADRAO;
-  if ((cfg.versaoListas || 1) < 5) { cfg.modeloPlanilha = 'camed'; if (!cfg.hospital) cfg.hospital = 'HGR'; if (!cfg.tipo) cfg.tipo = 'PARECER'; }
   cfg.versaoListas = VERSAO_LISTAS;
   salvarCfg();
 }
@@ -61,14 +60,7 @@ const MODELOS = {
     ['ESPECIALIDADE', 'especialidade'], ['MÉDICO', 'medico'], ['TIPO', 'tipo'], ['COLABORADOR', 'colaborador']],
 };
 const colunas = () => MODELOS[cfg.modeloPlanilha] || MODELOS.acionamento;
-const ajustarParaPlanilha = p => {
-  const q = { ...p };
-  if (q.bloco && !cfg.blocos.includes(q.bloco)) q.bloco = melhorBloco(q.bloco, cfg.blocos) || q.bloco;
-  if (q.especialidade && !cfg.especialidades.includes(q.especialidade)) q.especialidade = melhorOpcao(q.especialidade, cfg.especialidades, 0.7) || q.especialidade;
-  if (cfg.modeloPlanilha === 'camed') { q.hospital = q.hospital || cfg.hospital; q.tipo = q.tipo || cfg.tipo || 'PARECER'; }
-  return q;
-};
-const linhaPlanilha = p => { const q = ajustarParaPlanilha(p); return colunas().map(([, k]) => String(q[k] ?? '').replace(/[\t\r\n]+/g, ' ').trim()); };
+const linhaPlanilha = p => colunas().map(([, k]) => String(p[k] ?? '').replace(/[\t\r\n]+/g, ' ').trim());
 const nomeColaborador = () => cfg.modeloPlanilha === 'camed' ? 'Colaborador' : 'Administrador';
 const medicosDe = esp => MEDICOS_PADRAO[esp] || [...new Set(Object.values(MEDICOS_PADRAO).flat())].sort();
 
@@ -775,8 +767,8 @@ async function telaConfig() {
       <h2>Plantão</h2>
       <label class="campo"><span>Modelo da planilha (ordem das colunas ao copiar)</span>
         <select id="c-modelo">
-          <option value="camed">CAMED - Escala de Parecer: Data, Hora, Paciente, Hospital, Bloco, Leito, Especialidade, Médico, Tipo, Colaborador</option>
           <option value="acionamento">Acionamento Parecer: Data, Hora, Especialidade, Médico, Paciente, Bloco, Leito, Ciente, Administrador</option>
+          <option value="camed">CAMED Escala: Data, Hora, Paciente, Hospital, Bloco, Leito, Especialidade, Médico, Tipo, Colaborador</option>
         </select></label>
       <label class="campo"><span>Seu nome (coluna ADMINISTRADOR / COLABORADOR)</span><input type="text" id="c-colab" value="${esc(cfg.colaborador)}" autocapitalize="characters" placeholder="Ex.: YURY ALEXANDRO"></label>
       <label class="campo"><span>Hospital padrão (pode deixar vazio)</span><input type="text" id="c-hosp" list="dl-h" value="${esc(cfg.hospital)}" autocapitalize="characters"></label>
