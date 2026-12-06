@@ -26,6 +26,14 @@ const PADRAO = {
 let cfg = { ...PADRAO, ...JSON.parse(localStorage.getItem('cfg') || '{}') };
 const salvarCfg = () => localStorage.setItem('cfg', JSON.stringify(cfg));
 if ((cfg.versaoModelo || 1) < 2) { cfg.modelo = ''; cfg.versaoModelo = 2; salvarCfg(); } // passa a usar o Flash-Lite
+// Quem chegou a abrir a 1.3.0 volta ao modelo e às listas anteriores
+if (cfg.versaoListas === 5) {
+  cfg.modeloPlanilha = 'acionamento';
+  cfg.blocos = BLOCOS_PADRAO;
+  cfg.especialidades = ESPECIALIDADES_PADRAO;
+  cfg.versaoListas = VERSAO_LISTAS;
+  salvarCfg();
+}
 if ((cfg.versaoListas || 1) < VERSAO_LISTAS) {
   // listas padrão novas (vindas da planilha) substituem as antigas
   cfg.especialidades = ESPECIALIDADES_PADRAO;
