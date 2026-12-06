@@ -37,8 +37,8 @@ Em **Ajustes**:
 4. No fim do plantão: **Planilha** → *Copiar* → no Google Sheets, clique na 1ª célula vazia da coluna **DATA** e cole com **Ctrl+Shift+V**.
 
 Ordem das colunas ao copiar (escolha em Ajustes → Modelo da planilha):
-- **Acionamento Parecer** (padrão): `DATA, HORA, ESPECIALIDADE, MÉDICO, PACIENTE, BLOCO, LEITO, CIENTE, ADMINISTRADOR`
-- **CAMED Escala**: `DATA, HORA, PACIENTE, HOSPITAL, BLOCO, LEITO, ESPECIALIDADE, MÉDICO, TIPO, COLABORADOR`
+- **CAMED - Escala de Parecer** (padrão): `DATA, HORA, PACIENTE, HOSPITAL, BLOCO, LEITO, ESPECIALIDADE, MÉDICO, TIPO, COLABORADOR`
+- **Acionamento Parecer**: `DATA, HORA, ESPECIALIDADE, MÉDICO, PACIENTE, BLOCO, LEITO, CIENTE, ADMINISTRADOR`
 
 As listas de especialidades, blocos e médicos vêm da planilha PARECER CAMED (aba Cadastro e listas suspensas).
 
