@@ -17,6 +17,7 @@ const PADRAO = {
   chave: '',
   modelo: '',
   modoLeitura: 'gemini',  // gemini | celular | manual
+  camera: 'app',          // app (traseira, do app) | sistema (câmera do celular)
   soTopo: true,
   formatoEnvio: 'pdf',    // pdf | imagem
   limpezaDias: 0,
@@ -198,8 +199,10 @@ function desenharItens(ul, itens) {
 let fluxo = {};
 
 // Câmera própria (sempre a traseira). Se o celular não deixar, usa a câmera do sistema.
+const usarCameraDoApp = () => cfg.camera !== 'sistema' && cameraDisponivel();
+
 async function tirarFotoUnica() {
-  if (!cameraDisponivel()) { $('#camera').click(); return; }
+  if (!usarCameraDoApp()) { $('#camera').click(); return; }
   try {
     const blob = await abrirCamera({ modo: 'uma' });
     if (blob) abrirFotoUnica(blob);
@@ -576,7 +579,7 @@ function telaLote() {
     ${lote.length ? `<button class="btn verde cheio" id="l-salvar" ${prontos ? '' : 'disabled'}>💾 Salvar ${prontos} pronto(s)</button>
       <button class="btn perigo cheio" style="margin-top:8px" id="l-limpar">Descartar lote</button>` : '<div class="vazio-grande"><div>📚</div>Nenhuma foto ainda.</div>'}`;
   $('#l-cam').onclick = async () => {
-    if (!cameraDisponivel()) { $('#camera-lote').click(); return; }
+    if (!usarCameraDoApp()) { $('#camera-lote').click(); return; }
     try {
       cameraAberta = true;
       await abrirCamera({ modo: 'lote', aoFoto: blob => { adicionarAoLote(blob); }, aoFechar: () => { cameraAberta = false; telaLote(); } });
@@ -900,6 +903,16 @@ async function telaConfig() {
     </div>
 
     <div class="cartao">
+      <h2>Câmera</h2>
+      <label class="campo"><span>Qual câmera usar</span>
+        <select id="c-cam">
+          <option value="app">Câmera do app (abre sempre a traseira)</option>
+          <option value="sistema">Câmera do celular</option>
+        </select></label>
+      <p class="suave pequeno" style="margin:0">Na câmera do celular, se abrir a frontal, troque para a traseira uma vez: ela passa a abrir assim.</p>
+    </div>
+
+    <div class="cartao">
       <h2>Envio</h2>
       <label class="campo"><span>Formato para WhatsApp</span>
         <select id="c-env"><option value="pdf">PDF</option><option value="imagem">Imagem (JPG)</option></select></label>
@@ -951,6 +964,7 @@ async function telaConfig() {
   $('#c-modo').value = cfg.modoLeitura;
   $('#c-modelo').value = cfg.modeloPlanilha;
   $('#c-env').value = cfg.formatoEnvio;
+  $('#c-cam').value = cfg.camera || 'app';
   $('#c-limpa').value = String(cfg.limpezaDias);
   const mostrarGemini = () => { $('#bloco-gemini').hidden = $('#c-modo').value !== 'gemini'; };
   $('#c-modo').onchange = mostrarGemini; mostrarGemini();
@@ -978,6 +992,7 @@ async function telaConfig() {
       chave: chaveNova,
       soTopo: $('#c-topo').checked,
       formatoEnvio: $('#c-env').value,
+      camera: $('#c-cam').value,
       limpezaDias: +$('#c-limpa').value,
       especialidades: textoParaLista($('#c-esp').value),
       blocos: textoParaLista($('#c-blocos').value),

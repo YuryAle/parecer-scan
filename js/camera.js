@@ -39,7 +39,8 @@ export function abrirCamera({ modo = 'uma', aoFoto, aoFechar, contagemInicial = 
         <div class="cam-ultima"></div>
         <button class="cam-disparo" data-a="foto" aria-label="Tirar foto"></button>
         ${modo === 'lote' ? '<button class="cam-ok" data-a="ok">Concluir <span class="cam-n">0</span></button>' : '<span style="width:84px"></span>'}
-      </div>`;
+      </div>
+      <div class="cam-res"></div>`;
     document.body.appendChild(el);
     const video = el.querySelector('video');
     let n = contagemInicial, torch = false, fechado = false;
@@ -70,18 +71,38 @@ export function abrirCamera({ modo = 'uma', aoFoto, aoFechar, contagemInicial = 
       if (cap.focusMode?.includes('continuous')) track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
     } catch {}
 
-    // Copia o quadro na hora (o botão fica livre) e grava o JPEG depois.
+    // Foto de verdade (sensor inteiro, com foco), não um quadro do vídeo.
+    // Só copia o vídeo se o aparelho não deixar tirar a foto.
+    let ic = null, ajustesFoto = null;
+    if ('ImageCapture' in window) {
+      try {
+        ic = new ImageCapture(track);
+        const pc = await ic.getPhotoCapabilities();
+        if (pc.imageWidth?.max) ajustesFoto = { imageWidth: pc.imageWidth.max, imageHeight: pc.imageHeight.max };
+      } catch { /* usa o padrão */ }
+    }
+    const comPrazo = (p, ms) => Promise.race([p, new Promise((_, n) => setTimeout(() => n(new Error('demorou')), ms))]);
     const capturar = async () => {
-      const vw = video.videoWidth, vh = video.videoHeight;
-      if ((vw < 1600 && vh < 1600) && 'ImageCapture' in window) {
-        try { return { blob: new ImageCapture(track).takePhoto() }; } catch {}
+      if (ic) {
+        try {
+          const b = await comPrazo(ajustesFoto ? ic.takePhoto(ajustesFoto).catch(() => ic.takePhoto()) : ic.takePhoto(), 8000);
+          if (b && b.size > 30000) return { blob: Promise.resolve(b) };
+        } catch (e) { console.warn('takePhoto', e); }
       }
+      const vw = video.videoWidth, vh = video.videoHeight;
       const c = document.createElement('canvas');
       c.width = vw; c.height = vh;
       c.getContext('2d').drawImage(video, 0, 0, vw, vh);
       return { blob: new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.92)), quadro: c };
     };
 
+    const mostrarResolucao = async b => {
+      try {
+        const bmp = await createImageBitmap(b);
+        el.querySelector('.cam-res').textContent = `última foto: ${bmp.width}×${bmp.height}`;
+        bmp.close?.();
+      } catch {}
+    };
     let ocupado = false;
     el.addEventListener('click', async ev => {
       const a = ev.target.closest('[data-a]')?.dataset.a;
@@ -95,11 +116,13 @@ export function abrirCamera({ modo = 'uma', aoFoto, aoFechar, contagemInicial = 
       }
       if (a === 'foto' && !ocupado) {
         ocupado = true;
+        el.querySelector('.cam-disparo').classList.add('ocupado');
         const clarao = el.querySelector('.cam-clarao');
         clarao.classList.remove('pisca'); void clarao.offsetWidth; clarao.classList.add('pisca');
         try {
           const { blob, quadro } = await capturar();
           if (modo === 'uma') { const b = await blob; fechar(); resolver(b); return; }
+          ocupado = true;
           n++;
           el.querySelector('.cam-n').textContent = n;
           const ult = el.querySelector('.cam-ultima');
@@ -111,8 +134,9 @@ export function abrirCamera({ modo = 'uma', aoFoto, aoFechar, contagemInicial = 
           ocupado = false;
           const b = await blob;
           if (!quadro) ult.style.backgroundImage = `url(${URL.createObjectURL(b)})`;
+          mostrarResolucao(b);
           aoFoto?.(b);
-        } finally { ocupado = false; }
+        } finally { ocupado = false; el.querySelector('.cam-disparo')?.classList.remove('ocupado'); }
       }
     });
   });
