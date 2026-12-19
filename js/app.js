@@ -17,7 +17,7 @@ const PADRAO = {
   chave: '',
   modelo: '',
   modoLeitura: 'gemini',  // gemini | celular | manual
-  camera: 'app',          // app (traseira, do app) | sistema (câmera do celular)
+  camera: 'sistema',      // sistema (câmera do celular) | app (câmera do app)
   soTopo: true,
   formatoEnvio: 'pdf',    // pdf | imagem
   limpezaDias: 0,
@@ -27,6 +27,7 @@ const PADRAO = {
 };
 let cfg = { ...PADRAO, ...JSON.parse(localStorage.getItem('cfg') || '{}') };
 const salvarCfg = () => localStorage.setItem('cfg', JSON.stringify(cfg));
+if ((cfg.versaoCamera || 1) < 2) { cfg.camera = 'sistema'; cfg.versaoCamera = 2; salvarCfg(); } // volta para a câmera do celular
 if ((cfg.versaoModelo || 1) < 2) { cfg.modelo = ''; cfg.versaoModelo = 2; salvarCfg(); } // passa a usar o Flash-Lite
 // Quem chegou a abrir a 1.3.0 volta ao modelo e às listas anteriores
 if (cfg.versaoListas === 5) {
@@ -906,8 +907,8 @@ async function telaConfig() {
       <h2>Câmera</h2>
       <label class="campo"><span>Qual câmera usar</span>
         <select id="c-cam">
-          <option value="app">Câmera do app (abre sempre a traseira)</option>
-          <option value="sistema">Câmera do celular</option>
+          <option value="sistema">Câmera do celular (melhor qualidade)</option>
+          <option value="app">Câmera do app (experimental)</option>
         </select></label>
       <p class="suave pequeno" style="margin:0">Na câmera do celular, se abrir a frontal, troque para a traseira uma vez: ela passa a abrir assim.</p>
     </div>
@@ -964,7 +965,7 @@ async function telaConfig() {
   $('#c-modo').value = cfg.modoLeitura;
   $('#c-modelo').value = cfg.modeloPlanilha;
   $('#c-env').value = cfg.formatoEnvio;
-  $('#c-cam').value = cfg.camera || 'app';
+  $('#c-cam').value = cfg.camera || 'sistema';
   $('#c-limpa').value = String(cfg.limpezaDias);
   const mostrarGemini = () => { $('#bloco-gemini').hidden = $('#c-modo').value !== 'gemini'; };
   $('#c-modo').onchange = mostrarGemini; mostrarGemini();
