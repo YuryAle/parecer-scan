@@ -118,3 +118,21 @@ td.vazio { color: #c0c6d4; }
 a { color: var(--azul2); }
 .vazio-grande { text-align: center; color: var(--suave); padding: 40px 10px; }
 .vazio-grande div { font-size: 44px; }
+
+/* Câmera */
+.camera { position: fixed; inset: 0; background: #000; z-index: 50; display: flex; flex-direction: column; }
+.camera video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.cam-guia { position: absolute; left: 7%; right: 7%; top: 14%; bottom: 20%; border: 2px dashed rgba(255,255,255,.55); border-radius: 10px; pointer-events: none; }
+.cam-clarao { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
+.cam-clarao.pisca { animation: clarao .25s ease-out; }
+@keyframes clarao { from { opacity: .8; } to { opacity: 0; } }
+.cam-topo { position: relative; display: flex; align-items: center; gap: 10px; padding: calc(12px + env(safe-area-inset-top)) 14px 12px; background: linear-gradient(#000a, #0000); color: #fff; }
+.cam-dica { flex: 1; font-size: 14px; text-align: center; text-shadow: 0 1px 3px #000; }
+.cam-btn { width: 44px; height: 44px; border-radius: 50%; border: 0; background: #0007; color: #fff; font-size: 20px; }
+.cam-btn.ligado { background: #ffd34d; color: #000; }
+.cam-base { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: center; justify-content: space-between; padding: 18px 22px calc(26px + env(safe-area-inset-bottom)); background: linear-gradient(#0000, #000b); }
+.cam-disparo { width: 76px; height: 76px; border-radius: 50%; border: 5px solid #fff; background: #fff3; }
+.cam-disparo:active { background: #fff; transform: scale(.94); }
+.cam-ultima { width: 58px; height: 74px; border-radius: 8px; background: #fff2 center/cover; border: 2px solid #fff6; }
+.cam-ok { min-width: 84px; height: 48px; border-radius: 24px; border: 0; background: var(--verde); color: #fff; font-weight: 700; font-size: 15px; padding: 0 14px; }
+.cam-n { display: inline-block; background: #fff; color: var(--verde); border-radius: 99px; padding: 0 7px; margin-left: 4px; }

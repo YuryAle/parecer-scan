@@ -1,8 +1,8 @@
 // Processamento de imagem: detectar o papel, recortar em perspectiva,
 // girar e aplicar filtro de nitidez. Tudo no próprio celular.
 
-const MAX_FONTE = 2400;   // lado maior da foto original ao carregar
-const MAX_SAIDA = 1800;   // lado maior do parecer final
+const MAX_FONTE = 2200;   // lado maior da foto original ao carregar
+const MAX_SAIDA = 1700;   // lado maior do parecer final
 
 export function novoCanvas(w, h) {
   const c = document.createElement('canvas');
@@ -55,66 +55,90 @@ function otsu(gray) {
 export function detectarCantos(canvas) {
   const W = canvas.width, H = canvas.height;
   const k = Math.min(1, 400 / Math.max(W, H));
-  const w = Math.round(W * k), h = Math.round(H * k);
+  const w = Math.round(W * k), h = Math.round(H * k), n = w * h;
   const p = novoCanvas(w, h);
   const ctx = p.getContext('2d', { willReadFrequently: true });
   ctx.drawImage(canvas, 0, 0, w, h);
   const d = ctx.getImageData(0, 0, w, h).data;
-  const gray = new Uint8Array(w * h);
-  for (let i = 0, j = 0; j < gray.length; i += 4, j++) {
-    // papel é claro e pouco saturado
+  const lum = new Uint8Array(n), cinza = new Uint8Array(n);
+  for (let i = 0, j = 0; j < n; i += 4, j++) {
     const r = d[i], g = d[i + 1], b = d[i + 2];
     const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
-    gray[j] = Math.max(0, Math.min(255, (r * 0.3 + g * 0.59 + b * 0.11) - (mx - mn) * 0.5));
+    lum[j] = r * 0.3 + g * 0.59 + b * 0.11;
+    cinza[j] = (mx - mn) < 38 + mx * 0.12 ? 1 : 0; // papel é pouco colorido, mesmo na sombra
   }
-  const t = otsu(gray);
-  const mask = new Uint8Array(w * h);
-  for (let i = 0; i < gray.length; i++) mask[i] = gray[i] > t ? 1 : 0;
+  const inteira = () => [{ x: 0, y: 0 }, { x: W, y: 0 }, { x: W, y: H }, { x: 0, y: H }];
 
-  // fecha pequenos buracos (texto) com dilatação simples
-  const m2 = new Uint8Array(mask);
-  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
-    const i = y * w + x;
-    if (!mask[i] && mask[i - 1] + mask[i + 1] + mask[i - w] + mask[i + w] >= 2) m2[i] = 1;
-  }
-
-  // maior componente conectado
-  const rot = new Int32Array(w * h);
-  const fila = new Int32Array(w * h);
-  let maior = 0, rotMaior = 0, atual = 0;
-  for (let s = 0; s < m2.length; s++) {
-    if (!m2[s] || rot[s]) continue;
+  // 1) sementes: a parte bem clara do papel (acima do limiar de Otsu)
+  const t = otsu(lum);
+  const forte = new Uint8Array(n);
+  for (let i = 0; i < n; i++) forte[i] = lum[i] > t && cinza[i] ? 1 : 0;
+  const rot = new Int32Array(n), fila = new Int32Array(n);
+  let maior = 0, semente = -1, atual = 0;
+  for (let s0 = 0; s0 < n; s0++) {
+    if (!forte[s0] || rot[s0]) continue;
     atual++;
-    let ini = 0, fim = 0, area = 0;
-    fila[fim++] = s; rot[s] = atual;
-    while (ini < fim) {
-      const i = fila[ini++]; area++;
-      const x = i % w, y = (i / w) | 0;
-      if (x > 0 && m2[i - 1] && !rot[i - 1]) { rot[i - 1] = atual; fila[fim++] = i - 1; }
-      if (x < w - 1 && m2[i + 1] && !rot[i + 1]) { rot[i + 1] = atual; fila[fim++] = i + 1; }
-      if (y > 0 && m2[i - w] && !rot[i - w]) { rot[i - w] = atual; fila[fim++] = i - w; }
-      if (y < h - 1 && m2[i + w] && !rot[i + w]) { rot[i + w] = atual; fila[fim++] = i + w; }
+    let a = 0, z = 0, area = 0;
+    fila[z++] = s0; rot[s0] = atual;
+    while (a < z) {
+      const i = fila[a++]; area++;
+      const x = i % w;
+      if (x > 0 && forte[i - 1] && !rot[i - 1]) { rot[i - 1] = atual; fila[z++] = i - 1; }
+      if (x < w - 1 && forte[i + 1] && !rot[i + 1]) { rot[i + 1] = atual; fila[z++] = i + 1; }
+      if (i >= w && forte[i - w] && !rot[i - w]) { rot[i - w] = atual; fila[z++] = i - w; }
+      if (i < n - w && forte[i + w] && !rot[i + w]) { rot[i + w] = atual; fila[z++] = i + w; }
     }
-    if (area > maior) { maior = area; rotMaior = atual; }
+    if (area > maior) { maior = area; semente = atual; }
+  }
+  if (semente < 0 || maior < n * 0.05) return inteira();
+
+  // 2) cresce a partir do papel claro para regiões vizinhas com mudança suave
+  //    de brilho (sombra), parando em mudanças bruscas (borda do papel / mesa).
+  let brilhoPapel = 0, cont = 0;
+  for (let i = 0; i < n; i++) if (rot[i] === semente) { brilhoPapel += lum[i]; cont++; }
+  brilhoPapel /= cont;
+  const minimo = brilhoPapel * 0.32;
+  const dentro = new Uint8Array(n);
+  let a = 0, z = 0;
+  for (let i = 0; i < n; i++) if (rot[i] === semente) { dentro[i] = 1; fila[z++] = i; }
+  const tenta = (i, j) => {
+    if (dentro[j] || !cinza[j] || lum[j] < minimo) return;
+    if (forte[j] || Math.abs(lum[j] - lum[i]) < 14) { dentro[j] = 1; fila[z++] = j; }
+  };
+  while (a < z) {
+    const i = fila[a++], x = i % w;
+    if (x > 0) tenta(i, i - 1);
+    if (x < w - 1) tenta(i, i + 1);
+    if (i >= w) tenta(i, i - w);
+    if (i < n - w) tenta(i, i + w);
   }
 
-  const margem = (x, y) => ({ x: x / k, y: y / k });
-  if (maior < w * h * 0.12) {
-    // não achou o papel: usa quase a foto inteira
-    return [margem(w * .04, h * .04), margem(w * .96, h * .04), margem(w * .96, h * .96), margem(w * .04, h * .96)];
+  // 3) cantos = pontos extremos da região
+  let tl, tr, br, bl, sMin = Infinity, sMax = -Infinity, dMin = Infinity, dMax = -Infinity, total = 0;
+  for (let i = 0; i < n; i++) {
+    if (!dentro[i]) continue;
+    total++;
+    const x = i % w, y = (i / w) | 0, s1 = x + y, df = x - y;
+    if (s1 < sMin) { sMin = s1; tl = [x, y]; }
+    if (s1 > sMax) { sMax = s1; br = [x + 1, y + 1]; }
+    if (df > dMax) { dMax = df; tr = [x + 1, y]; }
+    if (df < dMin) { dMin = df; bl = [x, y + 1]; }
   }
-  let tl, tr, br, bl;
-  let sMin = Infinity, sMax = -Infinity, dMin = Infinity, dMax = -Infinity;
-  for (let i = 0; i < rot.length; i++) {
-    if (rot[i] !== rotMaior) continue;
-    const x = i % w, y = (i / w) | 0;
-    const s = x + y, df = x - y;
-    if (s < sMin) { sMin = s; tl = [x, y]; }
-    if (s > sMax) { sMax = s; br = [x, y]; }
-    if (df > dMax) { dMax = df; tr = [x, y]; }
-    if (df < dMin) { dMin = df; bl = [x, y]; }
+  let cantos = [tl, tr, br, bl].map(([x, y]) => ({ x, y }));
+
+  // 4) só recorta se o resultado for confiável; na dúvida, usa a foto inteira
+  const areaQuad = Math.abs(cantos.reduce((s2, c, i) => { const c2 = cantos[(i + 1) % 4]; return s2 + c.x * c2.y - c2.x * c.y; }, 0)) / 2;
+  if (areaQuad < n * 0.25 || total < areaQuad * 0.7) return inteira();
+  for (let i = 0; i < 4; i++) {
+    const A = cantos[(i + 3) % 4], B = cantos[i], C = cantos[(i + 1) % 4];
+    const v1 = [A.x - B.x, A.y - B.y], v2 = [C.x - B.x, C.y - B.y];
+    const ang = Math.acos((v1[0] * v2[0] + v1[1] * v2[1]) / (Math.hypot(...v1) * Math.hypot(...v2) || 1)) * 180 / Math.PI;
+    if (ang < 55 || ang > 125) return inteira();
   }
-  return [margem(...tl), margem(tr[0] + 1, tr[1]), margem(br[0] + 1, br[1] + 1), margem(bl[0], bl[1] + 1)];
+  // cantos colados na borda da foto vão para a borda (não corta tira fina)
+  const mx = w * 0.02, my = h * 0.02;
+  cantos = cantos.map(({ x, y }) => ({ x: x < mx ? 0 : x > w - mx ? w : x, y: y < my ? 0 : y > h - my ? h : y }));
+  return cantos.map(({ x, y }) => ({ x: x / k, y: y / k }));
 }
 
 // ---------- Recorte em perspectiva ----------
@@ -251,32 +275,41 @@ export function aplicarFiltro(canvas, modo = 'nitido') {
     return b;
   };
   fundo = media(filtroMax(fundo, 2), 3);
-  const amostra = (x, y) => {
-    const fx = Math.min(bw - 1.001, Math.max(0, x / f - 0.5));
-    const fy = Math.min(bh - 1.001, Math.max(0, y / f - 0.5));
-    const x0 = fx | 0, y0 = fy | 0, ax = fx - x0, ay = fy - y0;
-    const a = fundo[y0 * bw + x0], b = fundo[y0 * bw + x0 + 1];
-    const c = fundo[(y0 + 1) * bw + x0], e = fundo[(y0 + 1) * bw + x0 + 1];
-    return (a + (b - a) * ax) * (1 - ay) + (c + (e - c) * ax) * ay;
-  };
 
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const i = (y * w + x) * 4;
-    const bg = Math.max(40, amostra(x, y));
-    if (modo === 'nitido') {
-      const l = d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11;
-      let v = l / bg;               // 1 = papel, menor = tinta
-      v = (v - 0.45) / (0.82 - 0.45); // estica o contraste (manchas claras viram branco)
-      v = v < 0 ? 0 : v > 1 ? 1 : v;
-      v = Math.pow(v, 1.35);         // escurece o texto
-      const g = v * 255;
-      d[i] = d[i + 1] = d[i + 2] = g;
-    } else {
-      for (let c = 0; c < 3; c++) {
-        let v = d[i + c] / bg;
-        v = (v - 0.25) / (0.95 - 0.25);
-        v = v < 0 ? 0 : v > 1 ? 1 : v;
-        d[i + c] = Math.pow(v, 1.2) * 255;
+  // posições de interpolação calculadas uma vez por coluna
+  const x0s = new Int32Array(w), axs = new Float32Array(w);
+  for (let x = 0; x < w; x++) {
+    const fx = Math.min(bw - 1.001, Math.max(0, x / f - 0.5));
+    x0s[x] = fx | 0; axs[x] = fx - (fx | 0);
+  }
+  // tabelas prontas (sem Math.pow por pixel): razão tinta/papel em 1/1024
+  const TAM = 1400;
+  const lutN = new Uint8Array(TAM), lutC = new Uint8Array(TAM);
+  for (let i = 0; i < TAM; i++) {
+    const r = i / 1024;
+    let v = (r - 0.45) / (0.82 - 0.45); v = v < 0 ? 0 : v > 1 ? 1 : v;
+    lutN[i] = Math.pow(v, 1.35) * 255;
+    let c = (r - 0.25) / (0.95 - 0.25); c = c < 0 ? 0 : c > 1 ? 1 : c;
+    lutC[i] = Math.pow(c, 1.2) * 255;
+  }
+  const nitido = modo === 'nitido';
+  for (let y = 0; y < h; y++) {
+    const fy = Math.min(bh - 1.001, Math.max(0, y / f - 0.5));
+    const y0 = fy | 0, ay = fy - y0, l0 = y0 * bw, l1 = l0 + bw;
+    let i = y * w * 4;
+    for (let x = 0; x < w; x++, i += 4) {
+      const x0 = x0s[x], ax = axs[x];
+      const a = fundo[l0 + x0], b = fundo[l0 + x0 + 1], c = fundo[l1 + x0], e = fundo[l1 + x0 + 1];
+      let bg = (a + (b - a) * ax) * (1 - ay) + (c + (e - c) * ax) * ay;
+      if (bg < 40) bg = 40;
+      const k = 1024 / bg;
+      if (nitido) {
+        let r = ((d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11) * k) | 0;
+        if (r >= TAM) r = TAM - 1;
+        d[i] = d[i + 1] = d[i + 2] = lutN[r];
+      } else {
+        let r = (d[i] * k) | 0, g = (d[i + 1] * k) | 0, bb = (d[i + 2] * k) | 0;
+        d[i] = lutC[r < TAM ? r : TAM - 1]; d[i + 1] = lutC[g < TAM ? g : TAM - 1]; d[i + 2] = lutC[bb < TAM ? bb : TAM - 1];
       }
     }
   }

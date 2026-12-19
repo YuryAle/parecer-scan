@@ -4,6 +4,7 @@ import { lerComGemini, lerNoCelular, escolherModelo } from './ai.js';
 import { jpegParaPdf } from './pdf.js';
 import { ehApp, salvarNoCelular, apagarDoCelular, compartilharNoApp, copiarTexto, abrirLink, buscarAtualizacao } from './nativo.js';
 import { VERSAO, LINK_APK } from './versao.js';
+import { abrirCamera, cameraDisponivel } from './camera.js';
 import { ESPECIALIDADES_PADRAO, BLOCOS_PADRAO, HOSPITAIS_PADRAO, VERSAO_LISTAS, MEDICOS_PADRAO, melhorBloco, melhorOpcao, normalizar, textoParaLista, regraCardiologia } from './lists.js';
 
 // ================= Configurações =================
@@ -136,7 +137,7 @@ async function telaInicio() {
       <div class="suave" style="margin-top:4px">${pendentes} linha(s) ainda não copiada(s) para a planilha.</div>
     </div>
     <ul class="lista" id="recentes"></ul>`;
-  $('#tirar').onclick = () => $('#camera').click();
+  $('#tirar').onclick = tirarFotoUnica;
   $('#da-galeria').onclick = () => $('#galeria').click();
   $('#lote').onclick = () => abrir(telaLote);
   if (lote.length) $('#lote').textContent = `📚 Continuar lote (${lote.length})`;
@@ -196,21 +197,37 @@ function desenharItens(ul, itens) {
 // ---------- Fluxo da foto ----------
 let fluxo = {};
 
+// Câmera própria (sempre a traseira). Se o celular não deixar, usa a câmera do sistema.
+async function tirarFotoUnica() {
+  if (!cameraDisponivel()) { $('#camera').click(); return; }
+  try {
+    const blob = await abrirCamera({ modo: 'uma' });
+    if (blob) abrirFotoUnica(blob);
+  } catch (e) {
+    console.warn(e);
+    aviso('Não consegui abrir a câmera do app. Usando a câmera do celular.');
+    $('#camera').click();
+  }
+}
+
+async function abrirFotoUnica(blob) {
+  tela.innerHTML = '<div class="vazio-grande"><div><span class="carregando"></span></div>Abrindo foto…</div>';
+  await new Promise(r => setTimeout(r, 20));
+  fluxo = { fonteBlob: blob, horaFoto: new Date() };
+  try {
+    fluxo.fonte = await scan.carregarImagem(blob);
+    fluxo.cantos = scan.detectarCantos(fluxo.fonte);
+    abrir(telaRecorte);
+  } catch (err) {
+    console.error(err); aviso('Não consegui abrir a foto.'); irAba('escanear');
+  }
+}
+
 for (const id of ['#camera', '#galeria']) {
-  $(id).addEventListener('change', async e => {
+  $(id).addEventListener('change', e => {
     const f = e.target.files[0];
     e.target.value = '';
-    if (!f) return;
-    tela.innerHTML = '<div class="vazio-grande"><div><span class="carregando"></span></div>Abrindo foto…</div>';
-    fluxo = {};
-    try {
-      fluxo.fonte = await scan.carregarImagem(f);
-      fluxo.cantos = scan.detectarCantos(fluxo.fonte);
-      fluxo.horaFoto = new Date();
-      abrir(telaRecorte);
-    } catch (err) {
-      console.error(err); aviso('Não consegui abrir a foto.'); irAba('escanear');
-    }
+    if (f) abrirFotoUnica(f);
   });
 }
 
@@ -261,8 +278,20 @@ function telaRecorte() {
     $('#ok').disabled = true; $('#ok').innerHTML = '<span class="carregando"></span> Processando…';
     await new Promise(r => setTimeout(r, 30));
     fluxo.recortado = scan.recortar(F, fluxo.cantos);
-    fluxo.filtro = 'nitido';
-    fluxo.rotacao = scan.textoEstaDeitado(scan.aplicarFiltro(fluxo.recortado, 'nitido')) ? 90 : 0;
+    fluxo.filtro = fluxo.filtro || 'nitido';
+    fluxo._cache = null;
+    if (fluxo.dados) {
+      // só ajustou as bordas de um parecer já lido: mantém os dados
+      if (fluxo.doLote) {
+        fluxo.recBlob = await scan.paraBlob(fluxo.recortado, 0.88);
+        URL.revokeObjectURL(fluxo.thumbUrl);
+        fluxo.thumbUrl = URL.createObjectURL(await scan.miniatura(montarFinal()));
+      }
+      fluxo.fonte = null;
+      voltar();
+      return;
+    }
+    fluxo.rotacao = scan.textoEstaDeitado(filtrado(fluxo)) ? 90 : 0;
     fluxo.dados = novoRegistro();
     fluxo.tocados = new Set();
     fluxo.tentouVirar = false;
@@ -282,9 +311,26 @@ function novoRegistro(d = fluxo.horaFoto || new Date()) {
   };
 }
 
+// Guarda o resultado do filtro: girar não precisa filtrar de novo.
+function filtrado(f) {
+  if (!f._cache || f._cache.rec !== f.recortado || f._cache.filtro !== f.filtro) {
+    f._cache = { rec: f.recortado, filtro: f.filtro, canvas: scan.aplicarFiltro(f.recortado, f.filtro) };
+  }
+  return f._cache.canvas;
+}
+
 function montarFinal() {
-  fluxo.final = scan.girar(scan.aplicarFiltro(fluxo.recortado, fluxo.filtro), fluxo.rotacao);
+  fluxo.final = scan.girar(filtrado(fluxo), fluxo.rotacao);
   return fluxo.final;
+}
+
+async function ajustarBordas() {
+  if (!fluxo.fonte) {
+    if (!fluxo.fonteBlob) { aviso('A foto original não está mais disponível.'); return; }
+    fluxo.fonte = await scan.carregarImagem(fluxo.fonteBlob);
+  }
+  if (!fluxo.cantos) fluxo.cantos = scan.detectarCantos(fluxo.fonte);
+  abrir(telaRecorte);
 }
 
 function formularioHTML(p) {
@@ -354,6 +400,7 @@ function telaRevisao() {
       <button class="chip" data-f="original">Original</button>
       <button class="chip" data-g="-90">⟲</button>
       <button class="chip" data-g="90">⟳</button>
+      ${fluxo.fonteBlob || fluxo.fonte ? '<button class="chip" id="bordas">✂️ Bordas</button>' : ''}
     </div>
     <div class="cartao">
       <div class="ia-status" id="ia"></div>
@@ -375,6 +422,7 @@ function telaRevisao() {
   document.querySelectorAll('#filtros [data-f]').forEach(b => b.onclick = () => { fluxo.filtro = b.dataset.f; mostrar(); });
   document.querySelectorAll('#filtros [data-g]').forEach(b => b.onclick = () => { fluxo.rotacao = (fluxo.rotacao + +b.dataset.g + 360) % 360; mostrar(); });
   $('#releer').onclick = () => { fluxo.tocados.clear(); lerDados(); };
+  $('#bordas')?.addEventListener('click', ajustarBordas);
   $('#salvar').onclick = () => salvarFluxo(false);
   $('#enviar').onclick = () => salvarFluxo(true);
   statusIA(fluxo.statusIA || ['', '']);
@@ -520,19 +568,29 @@ function telaLote() {
   const prontos = lote.filter(i => i.estado === 'ok' && i.dados.paciente).length;
   tela.innerHTML = `
     <div class="linha-btns">
-      <button class="btn" id="l-cam">📷 Tirar foto</button>
+      <button class="btn" id="l-cam">📷 Tirar fotos</button>
       <button class="btn sec" id="l-gal">🖼️ Galeria (várias)</button>
     </div>
     <p class="suave pequeno">Tire uma foto atrás da outra. O app recorta e lê cada uma sozinho. Toque num parecer para conferir ou corrigir.</p>
     <ul class="lista" id="l-itens"></ul>
     ${lote.length ? `<button class="btn verde cheio" id="l-salvar" ${prontos ? '' : 'disabled'}>💾 Salvar ${prontos} pronto(s)</button>
       <button class="btn perigo cheio" style="margin-top:8px" id="l-limpar">Descartar lote</button>` : '<div class="vazio-grande"><div>📚</div>Nenhuma foto ainda.</div>'}`;
-  $('#l-cam').onclick = () => $('#camera-lote').click();
+  $('#l-cam').onclick = async () => {
+    if (!cameraDisponivel()) { $('#camera-lote').click(); return; }
+    try {
+      cameraAberta = true;
+      await abrirCamera({ modo: 'lote', aoFoto: blob => { adicionarAoLote(blob); }, aoFechar: () => { cameraAberta = false; telaLote(); } });
+    } catch (e) {
+      console.warn(e);
+      aviso('Não consegui abrir a câmera do app. Usando a câmera do celular.');
+      $('#camera-lote').click();
+    }
+  };
   $('#l-gal').onclick = () => $('#galeria-lote').click();
   const ul = $('#l-itens');
   ul.innerHTML = lote.map((it, n) => {
     const p = it.dados;
-    const st = { fila: '⏳ na fila', lendo: '<span class="carregando"></span> lendo…', ok: p.paciente ? '✓ lido' : '⚠ sem nome', erro: '⚠ ' + esc(it.msg || 'erro') }[it.estado];
+    const st = { preparando: '<span class="carregando"></span> recortando…', fila: '⏳ na fila', lendo: '<span class="carregando"></span> lendo…', ok: p.paciente ? '✓ lido' : '⚠ sem nome', erro: '⚠ ' + esc(it.msg || 'erro') }[it.estado];
     return `<li class="item" data-i="${n}">
       <img src="${it.thumbUrl || ''}" alt="">
       <div class="info"><b>${esc(p.paciente || 'Parecer ' + (n + 1))}</b>
@@ -555,62 +613,94 @@ for (const id of ['#camera-lote', '#galeria-lote']) {
   $(id).addEventListener('change', async e => {
     const arquivos = [...e.target.files];
     e.target.value = '';
-    for (const f of arquivos) {
-      try { await adicionarAoLote(f); } catch (err) { console.error(err); aviso('Não consegui abrir uma das fotos.'); }
-      redesenharLote();
-    }
-    rodarFila();
+    for (const f of arquivos) adicionarAoLote(f);
   });
 }
 
+// A foto entra na lista na hora; o recorte e o filtro são feitos em fila, sem travar a câmera.
+let processando = false;
+let cameraAberta = false; // com a câmera aberta, o recorte espera (o disparo fica rápido)
 async function adicionarAoLote(arquivo) {
   const hora = new Date(arquivo.lastModified && Date.now() - arquivo.lastModified < 86400e3 ? arquivo.lastModified : Date.now());
-  const fonte = await scan.carregarImagem(arquivo);
-  const rec = scan.recortar(fonte, scan.detectarCantos(fonte));
-  const nitido = scan.aplicarFiltro(rec, 'nitido');
-  const rotacao = scan.textoEstaDeitado(nitido) ? 90 : 0;
-  const thumb = await scan.miniatura(scan.girar(nitido, rotacao));
-  lote.push({
-    doLote: true, recBlob: await scan.paraBlob(rec, 0.88), filtro: 'nitido', rotacao,
-    horaFoto: hora, dados: novoRegistro(hora), tocados: new Set(), estado: 'fila',
-    thumbUrl: URL.createObjectURL(thumb),
-  });
+  const it = {
+    doLote: true, fonteBlob: arquivo, filtro: 'nitido', rotacao: 0,
+    horaFoto: hora, dados: novoRegistro(hora), tocados: new Set(), estado: 'preparando', thumbUrl: '',
+  };
+  lote.push(it);
+  try {
+    const bmp = await createImageBitmap(arquivo, { resizeWidth: 160, resizeQuality: 'low' });
+    const c = scan.novoCanvas(bmp.width, bmp.height); c.getContext('2d').drawImage(bmp, 0, 0);
+    it.thumbUrl = c.toDataURL('image/jpeg', 0.6);
+  } catch {}
+  redesenharLote();
+  prepararFila();
+}
+
+async function prepararFila() {
+  if (processando) return;
+  processando = true;
+  try {
+    let it;
+    while ((it = lote.find(i => i.estado === 'preparando'))) {
+      while (cameraAberta) await new Promise(r => setTimeout(r, 300));
+      try {
+        await new Promise(r => setTimeout(r, 0));
+        const fonte = await scan.carregarImagem(it.fonteBlob);
+        it.cantos = scan.detectarCantos(fonte);
+        it.recortado = scan.recortar(fonte, it.cantos);
+        it.rotacao = scan.textoEstaDeitado(filtrado(it)) ? 90 : 0;
+        it.recBlob = await scan.paraBlob(it.recortado, 0.88);
+        it.thumbUrl = URL.createObjectURL(await scan.miniatura(scan.girar(filtrado(it), it.rotacao)));
+        it.estado = 'fila';
+      } catch (err) {
+        console.error(err); it.estado = 'erro'; it.msg = 'não consegui abrir a foto';
+      }
+      redesenharLote();
+      rodarFila();
+    }
+  } finally { processando = false; }
 }
 
 async function canvasFinalDe(it) {
   if (!it.recortado) it.recortado = await scan.blobParaCanvas(it.recBlob);
-  return scan.girar(scan.aplicarFiltro(it.recortado, it.filtro), it.rotacao);
+  return scan.girar(filtrado(it), it.rotacao);
 }
 
-async function rodarFila() {
-  if (filaRodando) return;
-  filaRodando = true;
+// Lê até 2 pareceres ao mesmo tempo com a IA.
+let leiturasAtivas = 0;
+function rodarFila() {
+  while (leiturasAtivas < 2) {
+    const it = lote.find(i => i.estado === 'fila');
+    if (!it) return;
+    if (cfg.modoLeitura === 'manual' || (cfg.modoLeitura === 'gemini' && !cfg.chave)) { it.estado = 'ok'; redesenharLote(); continue; }
+    it.estado = 'lendo';
+    leiturasAtivas++;
+    lerItem(it).finally(() => { leiturasAtivas--; rodarFila(); });
+  }
+}
+
+async function lerItem(it) {
+  redesenharLote();
   try {
-    let it;
-    while ((it = lote.find(i => i.estado === 'fila'))) {
-      if (cfg.modoLeitura === 'manual' || (cfg.modoLeitura === 'gemini' && !cfg.chave)) { it.estado = 'ok'; continue; }
-      it.estado = 'lendo'; redesenharLote();
-      try {
-        let r = await lerParecer(await canvasFinalDe(it));
-        if (r.de_cabeca_para_baixo) {
-          it.rotacao = (it.rotacao + 180) % 360;
-          r = await lerParecer(await canvasFinalDe(it));
-          URL.revokeObjectURL(it.thumbUrl);
-          it.thumbUrl = URL.createObjectURL(await scan.miniatura(await canvasFinalDe(it)));
-        }
-        aplicarLeitura(r, it);
-        it.estado = 'ok'; it.statusIA = ['ok', '✓ Dados lidos. Confira antes de salvar.'];
-      } catch (err) {
-        it.estado = 'erro'; it.msg = err.message; it.statusIA = ['erro', esc(err.message) + ' Preencha à mão se precisar.'];
-      }
-      if (fluxo === it) statusIA(it.statusIA); else it.recortado = null; // libera memória
-      redesenharLote();
+    let r = await lerParecer(await canvasFinalDe(it));
+    if (r.de_cabeca_para_baixo) {
+      it.rotacao = (it.rotacao + 180) % 360;
+      r = await lerParecer(await canvasFinalDe(it));
+      if (it.thumbUrl.startsWith('blob:')) URL.revokeObjectURL(it.thumbUrl);
+      it.thumbUrl = URL.createObjectURL(await scan.miniatura(await canvasFinalDe(it)));
     }
-  } finally { filaRodando = false; }
+    aplicarLeitura(r, it);
+    it.estado = 'ok'; it.statusIA = ['ok', '✓ Dados lidos. Confira antes de salvar.'];
+  } catch (err) {
+    it.estado = 'erro'; it.msg = err.message; it.statusIA = ['erro', esc(err.message) + ' Preencha à mão se precisar.'];
+  }
+  if (fluxo === it) statusIA(it.statusIA); else { it.recortado = null; it._cache = null; } // libera memória
+  redesenharLote();
 }
 
 async function abrirItemLote(it) {
-  it.recortado = await scan.blobParaCanvas(it.recBlob);
+  if (it.estado === 'preparando') { aviso('Ainda preparando esta foto…'); return; }
+  if (!it.recortado) it.recortado = await scan.blobParaCanvas(it.recBlob);
   fluxo = it;
   if (it.estado === 'lendo' || it.estado === 'fila') it.statusIA = ['', 'Ainda lendo este parecer… você já pode preencher.'];
   abrir(telaRevisao);
@@ -618,7 +708,7 @@ async function abrirItemLote(it) {
 
 function tirarDoLote(it) {
   const n = lote.indexOf(it);
-  if (n >= 0) { lote.splice(n, 1); URL.revokeObjectURL(it.thumbUrl); }
+  if (n >= 0) { lote.splice(n, 1); if (it.thumbUrl?.startsWith('blob:')) URL.revokeObjectURL(it.thumbUrl); }
 }
 
 async function salvarLote() {
